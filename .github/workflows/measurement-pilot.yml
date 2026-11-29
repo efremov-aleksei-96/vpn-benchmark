@@ -1,0 +1,35 @@
+name: VPN Benchmark measurement pilot (manual only)
+on:
+  workflow_dispatch:
+    inputs:
+      pilot_confirmed:
+        description: 'Authorize one synthetic measurement pilot; no production'
+        type: boolean
+        required: true
+        default: false
+      budget_confirmed:
+        description: 'Confirm public standard runner and no additional billable resources'
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: vpn-benchmark-lab
+  cancel-in-progress: false
+jobs:
+  pilot:
+    if: ${{ github.repository == 'efremov-aleksei-96/vpn-benchmark' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/measurement-pilot-v11') && github.event_name == 'workflow_dispatch' && github.event.repository.private == false && inputs.pilot_confirmed && inputs.budget_confirmed }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Synthetic pilot only
+        env:
+          PILOT_CONFIRMED: 'true'
+          PILOT_BUDGET_CONFIRMED: 'true'
+        run: |
+          sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT,GITHUB_REPOSITORY,GITHUB_EVENT_NAME,GITHUB_REF,PILOT_CONFIRMED,PILOT_BUDGET_CONFIRMED python3 tests/benchmark_pilot/pilot.py
