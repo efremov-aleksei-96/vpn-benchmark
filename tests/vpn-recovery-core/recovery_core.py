@@ -102,6 +102,13 @@ insert rule inet {self.t} input ip daddr {self.ip} tcp dport 8443 jump {self.g} 
             root=P("/sys/fs/cgroup")/cg.lstrip("/")
             require(not root.exists() or not any(p.read_text().strip() for p in root.rglob("cgroup.procs")),"remaining processes")
         require(not self.listeners(),"8443 listening; do not kill unknown process")
+        # RuntimeMaxSec intentionally yields a failed unit even after all processes die.
+        # Reconcile only our stopped transient unit; never reset unrelated failures.
+        if self.state(u,"ActiveState")=="failed":
+            require(self.state(u,"Description")==self.u+" owned proxy","unknown failed unit identity")
+            p=run("systemctl","reset-failed",u,check=False,timeout=5)
+            require(p.returncode==0 or self.state(u,"LoadState")=="not-found","reset-failed failed")
+        require(self.state(u,"ActiveState")=="inactive","proxy unit not inactive")
     def records(self): return json.loads(out("nft","-j","-a","list","table","inet",self.t))["nftables"]
     def owned_batch(self,rr):
         rules=[x["rule"] for x in rr if "rule" in x]
