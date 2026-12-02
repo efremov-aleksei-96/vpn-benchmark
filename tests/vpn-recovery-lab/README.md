@@ -1,0 +1,3 @@
+# Synthetic rollback qualification only
+
+No real addresses, secrets or production configuration. This branch does not reopen Integrity Release. Disposable standard Ubuntu 24.04 GitHub-hosted runner; all test traffic stays in a loopback-only namespace. Accelerated deadlines: grant 12s, process 30s, timer 40s. Checks normal controller completion, SIGKILL after opening and SIGKILL before opening. No runtime or production equivalence is asserted; no deployment. Run only via the dedicated branch-specific workflow.
