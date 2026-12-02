@@ -28,5 +28,8 @@ jobs:
       - name: Verify no remaining lab namespace or units
         if: always()
         run: |
-          ! ip netns list | grep -E '^vpn8443-lab-'
-          ! systemctl list-units --all --no-legend 'vpn8443-lab-*' | grep -E 'vpn8443-lab-.* (active|activating|deactivating) '
+          namespaces=$(ip netns list)
+          units=$(systemctl list-units --all --no-legend 'vpn8443-lab-*')
+          if grep -E '^vpn8443-lab-' <<< "$namespaces"; then exit 1; fi
+          if grep -E 'vpn8443-lab-.* (active|activating|deactivating) ' <<< "$units"; then exit 1; fi
+          if compgen -G '/run/vpn8443-lab-*'; then exit 1; fi

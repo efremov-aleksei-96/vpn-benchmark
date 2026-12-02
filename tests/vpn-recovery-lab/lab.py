@@ -177,6 +177,10 @@ def scenario(mode):
             assert active(unit(d,"proxy")+".service") and listener(d,8443)
             assert ns(d,"nft","get","element","inet","lab_host","allowed_8443","{",ALLOW,"}",check=False).returncode!=0
             print("TTL, source restriction, established flow and backend PASS",mode,flush=True)
+            # A client FIN sent after grant expiry is dropped. Require an actual
+            # established server-side socket, not merely an open listener.
+            assert ns(d,"ss","-Htnp","state","established","sport = :8443").stdout.strip()
+            print("established server socket present before service deadline PASS",mode,flush=True)
             wait(lambda:not listener(d,8443) and stopped(unit(d,"proxy")+".service"),20)
             assert not ns(d,"ss","-Htnp","state","established","sport = :8443").stdout.strip()
             print("independent service runtime deadline PASS",mode,flush=True)
