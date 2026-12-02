@@ -39,7 +39,12 @@ def unit(d,suffix): return d.name+"-"+suffix
 def active(name): return ctl("is-active","--quiet",name,check=False).returncode==0
 def listener(d,port): return bool(ns(d,"ss","-H","-lnt",f"sport = :{port}").stdout.strip())
 def stopped(name):
-    return show(name,"ActiveState") in ("inactive","failed") and show(name,"MainPID") in ("0","")
+    if show(name,"ActiveState") not in ("inactive","failed") or show(name,"MainPID") not in ("0",""): return False
+    group=show(name,"ControlGroup")
+    if group:
+        root=P("/sys/fs/cgroup")/group.lstrip("/")
+        if root.exists() and any(p.read_text().strip() for p in root.rglob("cgroup.procs")): return False
+    return True
 def stop(name):
     p=ctl("stop",name,check=False)
     if p.returncode and show(name,"LoadState")!="not-found": raise RuntimeError(p.stderr)
@@ -69,6 +74,7 @@ def setup(d,mode):
     with lock(d):
         assert not (d/"closed").exists()
         start=time.monotonic()
+        marker(d,"attempted")
         run("systemd-run","--quiet","--unit="+unit(d,"rollback"),"--on-active=40s","--timer-property=AccuracySec=1s","-p","Type=oneshot","-p","TimeoutStartSec=20s",sys.executable,"-I",str(d/"lab.py"),"rollback",str(d),limit=6)
         assert active(unit(d,"rollback")+".timer")
         marker(d,"armed")
@@ -99,7 +105,10 @@ def denied(dst,src):
     try: exchange(dst,src)
     except (TimeoutError,ConnectionRefusedError,ConnectionResetError): return
     raise AssertionError("unexpected access")
+def isolated():
+    assert {name for _,name in socket.if_nameindex()}=={"lo"}, "not an isolated namespace"
 def client(mode):
+    isolated()
     exchange(BACK,DENY)
     if mode=="closed": denied(FRONT,ALLOW); return
     exchange(FRONT,ALLOW); denied(FRONT,DENY)
@@ -114,6 +123,7 @@ def client(mode):
         denied(FRONT,ALLOW)
         exchange(BACK,DENY)
 def backend():
+    isolated()
     import socketserver
     class Handler(socketserver.BaseRequestHandler):
         def handle(self):
@@ -142,6 +152,9 @@ def scenario(mode):
 }
 """)
         (d/"baseline").write_text(rules(d))
+        bad=ns(d,"nft","-f","-",check=False,data="add chain inet lab_host atomic_probe\nadd rule inet lab_host nonexistent_chain drop\n")
+        assert bad.returncode!=0 and rules(d)==(d/"baseline").read_text()
+        print("atomic invalid batch leaves baseline unchanged PASS",mode,flush=True)
         transient(d,"backend",sys.executable,"-I",str(d/"lab.py"),"backend",
           props=("NetworkNamespacePath=/run/netns/"+d.name,"RuntimeMaxSec=100s","Restart=no","KillMode=control-group"))
         wait(lambda:listener(d,443),4)
@@ -164,8 +177,8 @@ def scenario(mode):
             assert active(unit(d,"proxy")+".service") and listener(d,8443)
             assert ns(d,"nft","get","element","inet","lab_host","allowed_8443","{",ALLOW,"}",check=False).returncode!=0
             print("TTL, source restriction, established flow and backend PASS",mode,flush=True)
-            wait(lambda:not listener(d,8443),20)
-            assert stopped(unit(d,"proxy")+".service")
+            wait(lambda:not listener(d,8443) and stopped(unit(d,"proxy")+".service"),20)
+            assert not ns(d,"ss","-Htnp","state","established","sport = :8443").stdout.strip()
             print("independent service runtime deadline PASS",mode,flush=True)
         # Do not call rollback before observing the independent timer outcome.
         wait(lambda:(d/"rollback.ok").exists(),50)
@@ -179,7 +192,7 @@ def scenario(mode):
     finally:
         if worker and worker.poll() is None: worker.kill(); worker.wait(timeout=3)
         if made:
-            if (d/"baseline").exists() and (d/"armed").exists(): rollback(d)
+            if (d/"baseline").exists() and (d/"attempted").exists(): rollback(d)
             stop(unit(d,"rollback")+".timer"); stop(unit(d,"rollback")+".service")
             stop(unit(d,"backend")+".service")
             assert not ns(d,"ip","link","show",check=False).returncode
