@@ -36,6 +36,15 @@ def scenario(mode):
             command=("ip","netns","exec",n,sys.executable,"-I",str(HERE/"recovery_core.py"))
             # -I ignores script directory imports; driver itself is invoked without -I.
             ns(n,sys.executable,"-I",str(HERE/"recovery_core.py"),"check",str(file))
+            # Real occupied transient unit must reject, with no runtime directory created.
+            collision=n+"-collision"
+            run("systemd-run","--quiet","--unit="+collision,"/usr/bin/sleep","30")
+            try:
+                bad=ns(n,sys.executable,"-I",str(HERE/"recovery_core.py"),"check",str(file),check=False)
+                core.require(bad.returncode!=0 and "unit collision" in bad.stderr and not d.exists(),"collision not rejected")
+            finally: run("systemctl","stop",collision+".service")
+            core.wait(lambda:not run("systemctl","list-units","--all","--plain","--no-legend",collision+".service").stdout.strip(),5)
+            print("UNIT COLLISION NEGATIVE PASS",mode,flush=True)
             (pdir/"persist").write_text("drift")
             bad=ns(n,sys.executable,"-I",str(HERE/"recovery_core.py"),"check",str(file),check=False)
             core.require(bad.returncode!=0 and "firewall drift" in bad.stderr and not d.exists(),"drift not rejected")

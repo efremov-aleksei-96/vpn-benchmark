@@ -57,7 +57,10 @@ insert rule inet {self.t} input ip daddr {self.ip} tcp dport 8443 jump {self.g} 
         return out("docker","inspect","--format","{{.Id}} {{.State.Running}} {{.RestartCount}} {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",self.p["container_name"]).strip()
     def listeners(self): return out("ss","-H","-lntup","( sport = :8443 )").strip()
     def no_units(self):
-        return not out("systemctl","list-units","--all","--no-legend",self.u+"-*").strip() and not out("systemctl","list-unit-files","--no-legend",self.u+"-*").strip()
+        # Empty glob selection has different exit semantics across systemd builds.
+        # Read complete successful inventories; never accept an inventory error.
+        inventories=(out("systemctl","list-units","--all","--plain","--no-legend","--no-pager"),out("systemctl","list-unit-files","--no-legend","--no-pager"))
+        return not any(line.split()[0].startswith(self.u+"-") for text in inventories for line in text.splitlines() if line.strip())
     def backend(self):
         with socket.create_connection(("127.0.0.1",443),timeout=2): pass
     def baseline(self):
