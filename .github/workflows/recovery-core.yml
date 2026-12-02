@@ -1,0 +1,37 @@
+name: Exact recovery core qualification
+on:
+  push:
+    branches: [lab/vpn-recovery-8443]
+    paths:
+      - 'tests/vpn-recovery-core/recovery_core.py'
+      - 'tests/vpn-recovery-core/qualify_core.py'
+      - '.github/workflows/recovery-core.yml'
+permissions:
+  contents: read
+concurrency:
+  group: recovery-core-lab
+  cancel-in-progress: false
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Preflight
+        run: |
+          python3 -m py_compile tests/vpn-recovery-core/{recovery_core,qualify_core}.py
+          command -v nft || { sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends nftables; }
+          systemd --version | head -1
+          nft --version
+      - name: Exact shared core integration
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT python3 tests/vpn-recovery-core/qualify_core.py
+      - name: Verify residual state
+        if: always()
+        run: |
+          namespaces=$(ip netns list)
+          units=$(systemctl list-units --all --no-legend 'vpn-recovery-8443-*' 'vr-fixture-*')
+          if grep -E '^vpn-recovery-8443-' <<< "$namespaces"; then exit 1; fi
+          if grep -E '(vpn-recovery-8443-|vr-fixture-).* (active|activating|deactivating) ' <<< "$units"; then exit 1; fi
+          if compgen -G '/run/vpn-recovery-8443-*'; then exit 1; fi
